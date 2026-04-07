@@ -62,6 +62,7 @@
       display: flex;
       gap: 12px;
       margin-bottom: 16px;
+      flex-wrap: wrap;
     }
     .form-group input {
       flex: 1;
@@ -71,8 +72,22 @@
       border-radius: 12px;
       color: var(--text);
       font-size: 1rem;
+      min-width: 200px;
     }
     .form-group input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .form-group select {
+      padding: 12px 16px;
+      background: var(--panel-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font-size: 1rem;
+      min-width: 150px;
+    }
+    .form-group select:focus {
       outline: none;
       border-color: var(--accent);
     }
@@ -89,6 +104,32 @@
     }
     .form-group button:hover {
       background: #3d7be0;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    .tab {
+      padding: 8px 16px;
+      background: var(--panel-soft);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 0.9rem;
+    }
+    .tab.active {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+    .tab:hover {
+      background: var(--panel);
+      color: var(--text);
     }
     .summary-card {
       background: var(--panel);
@@ -195,11 +236,28 @@
     </header>
 
     <div class="form-card">
+      <div class="tabs">
+        <div class="tab active" data-filter="today">오늘</div>
+        <div class="tab" data-filter="yesterday">어제</div>
+        <div class="tab" data-filter="week">이번 주</div>
+        <div class="tab" data-filter="all">전체</div>
+      </div>
+
       <form id="taskForm">
         <div class="form-group">
           <input type="text" id="taskName" placeholder="업무명 입력" required />
+          <select id="categorySelect" required>
+            <option value="">카테고리 선택</option>
+            <option value="개발">개발</option>
+            <option value="회의">회의</option>
+            <option value="문서">문서</option>
+            <option value="기획">기획</option>
+            <option value="테스트">테스트</option>
+            <option value="기타">기타</option>
+          </select>
           <input type="number" id="taskTime" placeholder="시간(분)" min="1" required />
           <button type="submit">추가</button>
+          <button type="button" id="exportBtn">CSV 내보내기</button>
         </div>
       </form>
     </div>
@@ -228,12 +286,28 @@
   <script>
     const taskForm = document.getElementById('taskForm');
     const taskNameInput = document.getElementById('taskName');
+    const categorySelect = document.getElementById('categorySelect');
     const taskTimeInput = document.getElementById('taskTime');
     const taskList = document.getElementById('taskList');
     const totalTimeEl = document.getElementById('totalTime');
+    const exportBtn = document.getElementById('exportBtn');
+    const tabs = document.querySelectorAll('.tab');
     const STORAGE_KEY = 'taskTrackerData';
 
     let tasks = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    let currentFilter = 'today';
+
+    // 기존 데이터 구조 마이그레이션
+    tasks = tasks.map(task => {
+      if (!task.date) {
+        return {
+          ...task,
+          category: task.category || '기타',
+          date: new Date().toISOString().split('T')[0]
+        };
+      }
+      return task;
+    });
 
     function saveTasks() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
@@ -248,33 +322,59 @@
       return `${mins}분`;
     }
 
+    function getFilteredTasks() {
+      const today = new Date();
+      const todayStr = today.toISOString().split('T')[0];
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const yesterdayStr = yesterday.toISOString().split('T')[0];
+
+      switch (currentFilter) {
+        case 'today':
+          return tasks.filter(task => task.date === todayStr);
+        case 'yesterday':
+          return tasks.filter(task => task.date === yesterdayStr);
+        case 'week':
+          const weekStart = new Date(today);
+          weekStart.setDate(today.getDate() - today.getDay());
+          const weekStartStr = weekStart.toISOString().split('T')[0];
+          return tasks.filter(task => task.date >= weekStartStr);
+        case 'all':
+        default:
+          return tasks;
+      }
+    }
+
     function updateTotalTime() {
-      const totalMinutes = tasks.reduce((sum, task) => sum + task.time, 0);
+      const filteredTasks = getFilteredTasks();
+      const totalMinutes = filteredTasks.reduce((sum, task) => sum + task.time, 0);
       totalTimeEl.textContent = formatTime(totalMinutes);
     }
 
     function updateTaskList() {
-      if (tasks.length === 0) {
-        taskList.innerHTML = '<li class="no-data">아직 추가된 업무가 없습니다.</li>';
+      const filteredTasks = getFilteredTasks();
+
+      if (filteredTasks.length === 0) {
+        taskList.innerHTML = '<li class="no-data">선택된 기간에 업무가 없습니다.</li>';
         return;
       }
 
-      taskList.innerHTML = tasks.map((task, index) => `
+      taskList.innerHTML = filteredTasks.map((task, index) => `
         <li class="task-item">
           <div class="task-info">
-            <div class="task-name">${task.name}</div>
-            <div class="task-time">${formatTime(task.time)}</div>
+            <div class="task-name">${task.name} <span style="color: var(--accent); font-size: 0.8rem;">[${task.category}]</span></div>
+            <div class="task-time">${formatTime(task.time)} • ${task.date}</div>
           </div>
-          <button class="delete-btn" onclick="deleteTask(${index})">삭제</button>
+          <button class="delete-btn" onclick="deleteTask(${tasks.indexOf(task)})">삭제</button>
         </li>
       `).join('');
     }
 
     function updateChart() {
       const ctx = document.getElementById('timeChart').getContext('2d');
+      const filteredTasks = getFilteredTasks();
 
-      if (tasks.length === 0) {
-        // 빈 차트 표시
+      if (filteredTasks.length === 0) {
         new Chart(ctx, {
           type: 'doughnut',
           data: {
@@ -305,10 +405,10 @@
       new Chart(ctx, {
         type: 'doughnut',
         data: {
-          labels: tasks.map(task => task.name),
+          labels: filteredTasks.map(task => task.name),
           datasets: [{
-            data: tasks.map(task => task.time),
-            backgroundColor: tasks.map((_, index) => colors[index % colors.length]),
+            data: filteredTasks.map(task => task.time),
+            backgroundColor: filteredTasks.map((_, index) => colors[index % colors.length]),
             borderWidth: 2,
             borderColor: 'rgba(255,255,255,0.1)'
           }]
@@ -333,7 +433,8 @@
               callbacks: {
                 label: function(context) {
                   const minutes = context.parsed;
-                  const percentage = ((minutes / tasks.reduce((sum, task) => sum + task.time, 0)) * 100).toFixed(1);
+                  const total = filteredTasks.reduce((sum, task) => sum + task.time, 0);
+                  const percentage = ((minutes / total) * 100).toFixed(1);
                   return `${context.label}: ${formatTime(minutes)} (${percentage}%)`;
                 }
               }
@@ -343,13 +444,20 @@
       });
     }
 
-    function addTask(name, time) {
-      tasks.push({ name, time: parseInt(time) });
+    function addTask(name, category, time) {
+      const today = new Date().toISOString().split('T')[0];
+      tasks.push({
+        name,
+        category,
+        time: parseInt(time),
+        date: today
+      });
       saveTasks();
       updateTaskList();
       updateTotalTime();
       updateChart();
       taskNameInput.value = '';
+      categorySelect.value = '';
       taskTimeInput.value = '';
     }
 
@@ -361,15 +469,57 @@
       updateChart();
     }
 
+    function exportToCSV() {
+      const filteredTasks = getFilteredTasks();
+      if (filteredTasks.length === 0) {
+        alert('내보낼 데이터가 없습니다.');
+        return;
+      }
+
+      const csvContent = [
+        ['날짜', '업무명', '카테고리', '시간(분)'],
+        ...filteredTasks.map(task => [task.date, task.name, task.category, task.time])
+      ].map(row => row.join(',')).join('\n');
+
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.setAttribute('href', url);
+      link.setAttribute('download', `업무시간_${currentFilter}_${new Date().toISOString().split('T')[0]}.csv`);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // 탭 이벤트 리스너
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentFilter = tab.dataset.filter;
+        updateTaskList();
+        updateTotalTime();
+        updateChart();
+      });
+    });
+
+    // 폼 제출 이벤트
     taskForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const name = taskNameInput.value.trim();
+      const category = categorySelect.value;
       const time = taskTimeInput.value;
 
-      if (name && time) {
-        addTask(name, time);
+      if (name && category && time) {
+        addTask(name, category, time);
+      } else {
+        alert('모든 필드를 입력해주세요.');
       }
     });
+
+    // CSV 내보내기 이벤트
+    exportBtn.addEventListener('click', exportToCSV);
 
     // 초기 로드
     updateTaskList();
